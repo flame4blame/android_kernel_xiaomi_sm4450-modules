@@ -111,6 +111,3 @@ endif
 # Module information used by KBuild framework
 obj-$(CONFIG_SND_SOC_FS1512) += fs1512_dlkm.o
 fs1512_dlkm-y := $(FS1512_OBJS)
-
-# inject some build related information
-DEFINES += -DBUILD_TIMESTAMP=\"$(shell date -u +'%Y-%m-%dT%H:%M:%SZ')\"

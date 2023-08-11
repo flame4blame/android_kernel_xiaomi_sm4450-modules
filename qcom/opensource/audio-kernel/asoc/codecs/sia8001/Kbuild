@@ -194,6 +194,3 @@ endif
 # Module information used by KBuild framework
 obj-$(CONFIG_SND_SOC_SIPA) += sipa_dlkm.o
 sipa_dlkm-y := $(snd-soc-sipa-objs)
-
-# inject some build related information
-DEFINES += -DBUILD_TIMESTAMP=\"$(shell date -u +'%Y-%m-%dT%H:%M:%SZ')\"

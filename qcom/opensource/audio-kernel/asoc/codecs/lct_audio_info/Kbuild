@@ -102,6 +102,3 @@ endif
 # Module information used by KBuild framework
 obj-$(CONFIG_LCT_AUDIO_INFO) += lct_audio_info_dlkm.o
 lct_audio_info_dlkm-y := $(lct-audio-info-objs)
-
-# inject some build related information
-DEFINES += -DBUILD_TIMESTAMP=\"$(shell date -u +'%Y-%m-%dT%H:%M:%SZ')\"
