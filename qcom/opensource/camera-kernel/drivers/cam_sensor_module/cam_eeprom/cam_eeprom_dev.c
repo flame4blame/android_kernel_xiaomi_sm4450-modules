@@ -148,12 +148,12 @@ static ssize_t store_qvga_opt(struct device *dev, struct device_attribute *attr,
 static DEVICE_ATTR(rear_qvga, 0664, show_qvga_lux_data, store_qvga_opt);
 static DEVICE_ATTR(cam_name, 0444, get_qvga_name, NULL);
 
-static void cam_qvga_creat()
+static void cam_qvga_creat(void)
 {
 	static struct class *qvga_class;
 	static struct device *qvga_device;
 
-	qvga_class = class_create(THIS_MODULE, "qvga");   ///sys/class/qvga
+	qvga_class = class_create("qvga");   ///sys/class/qvga
 	if (IS_ERR(qvga_class)) {
 		CAM_ERR(CAM_EEPROM, "qvga Unable to create class, err = %d\n",
 			(int)PTR_ERR(qvga_class));
