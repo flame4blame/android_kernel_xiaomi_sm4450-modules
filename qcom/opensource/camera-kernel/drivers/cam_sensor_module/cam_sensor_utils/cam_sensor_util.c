@@ -16,6 +16,8 @@
 #define VALIDATE_VOLTAGE(min, max, config_val) ((config_val) && \
 	(config_val >= min) && (config_val <= max))
 
+extern bool isIMX852;
+
 static struct i2c_settings_list*
 	cam_sensor_get_i2c_ptr(struct i2c_settings_array *i2c_reg_settings,
 		uint32_t size)
@@ -998,6 +1000,8 @@ int32_t msm_camera_fill_vreg_params(
 			return -EINVAL;
 		}
 
+        power_setting[i].valid_config = false;
+
 		switch (power_setting[i].seq_type) {
 		case SENSOR_VDIG:
 			for (j = 0; j < num_vreg; j++) {
@@ -1012,9 +1016,7 @@ int32_t msm_camera_fill_vreg_params(
 						soc_info->rgltr_min_volt[j],
 						soc_info->rgltr_max_volt[j],
 						power_setting[i].config_val)) {
-						soc_info->rgltr_min_volt[j] =
-						soc_info->rgltr_max_volt[j] =
-						power_setting[i].config_val;
+						power_setting[i].valid_config = true;
 					}
 					break;
 				}
@@ -1036,9 +1038,7 @@ int32_t msm_camera_fill_vreg_params(
 						soc_info->rgltr_min_volt[j],
 						soc_info->rgltr_max_volt[j],
 						power_setting[i].config_val)) {
-						soc_info->rgltr_min_volt[j] =
-						soc_info->rgltr_max_volt[j] =
-						power_setting[i].config_val;
+						power_setting[i].valid_config = true;
 					}
 					break;
 				}
@@ -1061,9 +1061,7 @@ int32_t msm_camera_fill_vreg_params(
 						soc_info->rgltr_min_volt[j],
 						soc_info->rgltr_max_volt[j],
 						power_setting[i].config_val)) {
-						soc_info->rgltr_min_volt[j] =
-						soc_info->rgltr_max_volt[j] =
-						power_setting[i].config_val;
+						power_setting[i].valid_config = true;
 					}
 					break;
 				}
@@ -1085,9 +1083,7 @@ int32_t msm_camera_fill_vreg_params(
 						soc_info->rgltr_min_volt[j],
 						soc_info->rgltr_max_volt[j],
 						power_setting[i].config_val)) {
-						soc_info->rgltr_min_volt[j] =
-						soc_info->rgltr_max_volt[j] =
-						power_setting[i].config_val;
+						power_setting[i].valid_config = true;
 					}
 					break;
 				}
@@ -1109,9 +1105,7 @@ int32_t msm_camera_fill_vreg_params(
 						soc_info->rgltr_min_volt[j],
 						soc_info->rgltr_max_volt[j],
 						power_setting[i].config_val)) {
-						soc_info->rgltr_min_volt[j] =
-						soc_info->rgltr_max_volt[j] =
-						power_setting[i].config_val;
+						power_setting[i].valid_config = true;
 					}
 
 					break;
@@ -1135,9 +1129,7 @@ int32_t msm_camera_fill_vreg_params(
 						soc_info->rgltr_min_volt[j],
 						soc_info->rgltr_max_volt[j],
 						power_setting[i].config_val)) {
-						soc_info->rgltr_min_volt[j] =
-						soc_info->rgltr_max_volt[j] =
-						power_setting[i].config_val;
+						power_setting[i].valid_config = true;
 					}
 					break;
 				}
@@ -1159,9 +1151,7 @@ int32_t msm_camera_fill_vreg_params(
 						soc_info->rgltr_min_volt[j],
 						soc_info->rgltr_max_volt[j],
 						power_setting[i].config_val)) {
-						soc_info->rgltr_min_volt[j] =
-						soc_info->rgltr_max_volt[j] =
-						power_setting[i].config_val;
+						power_setting[i].valid_config = true;
 					}
 					break;
 				}
@@ -1577,6 +1567,12 @@ int cam_get_dt_power_setting_data(struct device_node *of_node,
 			ps[i].seq_type = SENSOR_VANA1;
 		} else if (!strcmp(seq_name, "cam_clk")) {
 			ps[i].seq_type = SENSOR_MCLK;
+		} else if (!strcmp(seq_name, "cam_reset")) {
+			ps[i].seq_type = SENSOR_RESET;
+		} else if (!strcmp(seq_name, "cam_custom1")) {
+			ps[i].seq_type = SENSOR_CUSTOM_GPIO1;
+		} else if (!strcmp(seq_name, "cam_custom2")) {
+			ps[i].seq_type = SENSOR_CUSTOM_GPIO2;
 		} else {
 			CAM_ERR(CAM_SENSOR, "unrecognized seq-type %s",
 				seq_name);
@@ -2004,6 +2000,8 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 	int32_t vreg_idx = -1;
 	struct cam_sensor_power_setting *power_setting = NULL;
 	struct msm_camera_gpio_num_info *gpio_num_info = NULL;
+	uint32_t seq_min_volt = 0;
+	uint32_t seq_max_volt = 0;
 
 	CAM_DBG(CAM_SENSOR, "Enter");
 	if (!ctrl) {
@@ -2082,12 +2080,12 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 					}
 
 					rc =  cam_soc_util_regulator_enable(
-					soc_info->rgltr[j],
-					soc_info->rgltr_name[j],
-					soc_info->rgltr_min_volt[j],
-					soc_info->rgltr_max_volt[j],
-					soc_info->rgltr_op_mode[j],
-					soc_info->rgltr_delay[j]);
+                        soc_info->rgltr[j],
+                        soc_info->rgltr_name[j],
+                        soc_info->rgltr_min_volt[j],
+                        soc_info->rgltr_max_volt[j],
+                        soc_info->rgltr_op_mode[j],
+                        soc_info->rgltr_delay[j]);
 					if (rc) {
 						CAM_ERR(CAM_SENSOR,
 							"Reg enable failed");
@@ -2175,13 +2173,36 @@ int cam_sensor_core_power_up(struct cam_sensor_power_ctrl_t *ctrl,
 					goto power_up_failed;
 				}
 
-				rc =  cam_soc_util_regulator_enable(
-					soc_info->rgltr[vreg_idx],
-					soc_info->rgltr_name[vreg_idx],
-					soc_info->rgltr_min_volt[vreg_idx],
-					soc_info->rgltr_max_volt[vreg_idx],
-					soc_info->rgltr_op_mode[vreg_idx],
-					soc_info->rgltr_delay[vreg_idx]);
+				if (power_setting->valid_config) {
+					seq_min_volt = power_setting->config_val;
+					seq_max_volt = power_setting->config_val;
+				} else {
+					seq_min_volt = soc_info->rgltr_min_volt[vreg_idx];
+					seq_max_volt = soc_info->rgltr_max_volt[vreg_idx];
+				}
+
+                if(isIMX852 && !strcmp(soc_info->rgltr_name[vreg_idx], "cam_vana")
+                        && (!strcmp(soc_info->dev_name, "ac15000.qcom,cci0:qcom,eeprom2")
+                        || !strcmp(soc_info->dev_name, "ac15000.qcom,cci0:qcom,eeprom3")
+                        || !strcmp(soc_info->dev_name, "ac15000.qcom,cci0:qcom,eeprom4")))
+                {
+                    seq_min_volt = 2880000;
+                    seq_max_volt = 2880000;
+                    CAM_DBG(CAM_SENSOR, "dev_name: %s regulator_name : %s isIMX852 : %d regulator_debug:min_volt %d ,max_volt%d",
+                        soc_info->dev_name, soc_info->rgltr_name[vreg_idx], isIMX852, seq_min_volt, seq_max_volt);
+                }
+
+				CAM_DBG(CAM_SENSOR, "regulator_debug:min_volt %d ,max_volt%d",
+					seq_min_volt, seq_max_volt);
+
+                rc =  cam_soc_util_regulator_enable(
+                    soc_info->rgltr[vreg_idx],
+                    soc_info->rgltr_name[vreg_idx],
+                    seq_min_volt,
+                    seq_max_volt,
+                    soc_info->rgltr_op_mode[vreg_idx],
+                    soc_info->rgltr_delay[vreg_idx]);
+
 				if (rc) {
 					CAM_ERR(CAM_SENSOR,
 						"Reg Enable failed for %s",
@@ -2405,7 +2426,7 @@ int cam_sensor_util_power_down(struct cam_sensor_power_ctrl_t *ctrl,
 			cam_res_mgr_gpio_set_value(
 				gpio_num_info->gpio_num
 				[pd->seq_type],
-				(int) pd->config_val);
+				GPIOF_OUT_INIT_LOW);
 
 			break;
 		case SENSOR_VANA:
@@ -2426,13 +2447,13 @@ int cam_sensor_util_power_down(struct cam_sensor_power_ctrl_t *ctrl,
 				if (pd->seq_val < num_vreg) {
 					CAM_DBG(CAM_SENSOR,
 						"Disable Regulator");
-					ret =  cam_soc_util_regulator_disable(
-					soc_info->rgltr[ps->seq_val],
-					soc_info->rgltr_name[ps->seq_val],
-					soc_info->rgltr_min_volt[ps->seq_val],
-					soc_info->rgltr_max_volt[ps->seq_val],
-					soc_info->rgltr_op_mode[ps->seq_val],
-					soc_info->rgltr_delay[ps->seq_val]);
+                    ret =  cam_soc_util_regulator_disable(
+                        soc_info->rgltr[ps->seq_val],
+                        soc_info->rgltr_name[ps->seq_val],
+                        soc_info->rgltr_min_volt[ps->seq_val],
+                        soc_info->rgltr_max_volt[ps->seq_val],
+                        soc_info->rgltr_op_mode[ps->seq_val],
+                        soc_info->rgltr_delay[ps->seq_val]);
 					if (ret) {
 						CAM_ERR(CAM_SENSOR,
 						"Reg: %s disable failed",

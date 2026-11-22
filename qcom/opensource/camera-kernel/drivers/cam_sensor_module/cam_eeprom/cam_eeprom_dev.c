@@ -11,6 +11,169 @@
 #include "cam_debug_util.h"
 #include "camera_main.h"
 #include "cam_compat.h"
+#include "qvga_sc080cs_i.h"
+#include "qvga_gc6133c_ii.h"
+#include "qvga_sp0821_iii.h"
+
+static int    qvga_state = 0;
+static int    qvga_sensor = 0;
+static struct platform_device *pdev_qvga;
+
+static ssize_t get_qvga_name(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	if(qvga_sensor == QVGA_SC080CS_I)
+	{
+		return (qvga_get_name_sc080cs(1, buf));
+	}
+	else if(qvga_sensor == QVGA_GC6133C_II)
+	{
+		return (qvga_get_name_gc6133c(1, buf));
+	}
+	else if(qvga_sensor == QVGA_SP0821_III)
+	{
+		return (qvga_get_name_sp0821(1, buf));
+	}else
+	{
+		CAM_ERR(CAM_EEPROM, "torch:get name fail\n");
+		return -1;
+	}
+}
+
+static ssize_t show_qvga_lux_data(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct cam_eeprom_ctrl_t       *e_ctrl = NULL;
+	uint32_t data = 0;
+	e_ctrl = platform_get_drvdata(pdev_qvga);
+	if(qvga_sensor == QVGA_SC080CS_I)
+	{
+		data = get_qvga_lux_data_sc0808cs(e_ctrl);
+	}
+	else if(qvga_sensor == QVGA_GC6133C_II)
+	{
+		data = get_qvga_lux_data_gc6133c(e_ctrl);
+	}
+	else if(qvga_sensor == QVGA_SP0821_III)
+	{
+		data = get_qvga_lux_data_sp0821(e_ctrl);
+	}else
+	{
+		CAM_ERR(CAM_EEPROM, "torch:get data fail\n");
+	}
+	CAM_INFO(CAM_EEPROM, "torch:get data= %d\n", data);
+	return sprintf(buf, "%d\n", data);
+}
+
+static ssize_t store_qvga_opt(struct device *dev, struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct cam_eeprom_ctrl_t       *e_ctrl = NULL;
+	struct cam_eeprom_soc_private  *soc_private;
+	struct cam_sensor_power_ctrl_t *power_info;
+	uint32_t                       chipid;
+
+	qvga_state = simple_strtol(buf, NULL, 10);
+	CAM_DBG(CAM_EEPROM, "torch:set qvga_state= %d\n", qvga_state);
+	e_ctrl = platform_get_drvdata(pdev_qvga);
+
+	soc_private = (struct cam_eeprom_soc_private *)e_ctrl->soc_info.soc_private;
+	power_info = &soc_private->power_info;
+	if(qvga_sensor == QVGA_SC080CS_I)
+	{
+		switch(qvga_state){
+			case QVGA_OPEN:
+				cam_eeprom_power_up(e_ctrl, power_info);
+				camera_io_dev_read(&e_ctrl->io_master_info,QVGA_SC080CS_SLAVE_ADDR_REG,&chipid, CAMERA_SENSOR_I2C_TYPE_WORD,CAMERA_SENSOR_I2C_TYPE_WORD);
+				//qvga_hw_on_reset(e_ctrl);
+				init_qvga_settinit_qvga_sc080cs(e_ctrl);
+				CAM_INFO(CAM_EEPROM, "read chipid 0x%x",chipid);
+				break;
+			case QVGA_GET_LUX:
+				get_qvga_lux_data_sc0808cs(e_ctrl);
+				break;
+			case QVGA_CLOSE:
+			default:
+				//qvga_hw_off_reset(e_ctrl);
+				cam_eeprom_power_down(e_ctrl);
+				break;
+		}
+	}
+	else if(qvga_sensor == QVGA_GC6133C_II)
+	{
+//GC6133C
+		switch(qvga_state){
+			case QVGA_OPEN:
+				cam_eeprom_power_up(e_ctrl, power_info);
+				camera_io_dev_read(&e_ctrl->io_master_info,QVGA_GC6133C_SLAVE_ADDR_REG,&chipid, CAMERA_SENSOR_I2C_TYPE_BYTE,CAMERA_SENSOR_I2C_TYPE_BYTE);
+				qvga_hw_on_reset_gc6133c(e_ctrl);
+				init_qvga_setting_gc6133c(e_ctrl);
+				CAM_INFO(CAM_EEPROM, "read chipid 0x%x",chipid);
+				break;
+			case QVGA_GET_LUX:
+				get_qvga_lux_data_gc6133c(e_ctrl);
+				break;
+			case QVGA_CLOSE:
+			default:
+				qvga_hw_off_reset_gc6133c(e_ctrl);
+				cam_eeprom_power_down(e_ctrl);
+				break;
+		}
+	}
+//SP0821
+	else if(qvga_sensor == QVGA_SP0821_III)
+	{
+		switch(qvga_state){
+			case QVGA_OPEN:
+				cam_eeprom_power_up(e_ctrl, power_info);
+				camera_io_dev_read(&e_ctrl->io_master_info,QVGA_SP0821_SLAVE_ADDR_REG,&chipid, CAMERA_SENSOR_I2C_TYPE_BYTE,CAMERA_SENSOR_I2C_TYPE_BYTE);
+				//qvga_hw_on_reset(e_ctrl);
+				init_qvga_setting_sp0821(e_ctrl);
+				CAM_INFO(CAM_EEPROM, "read chipid 0x%x",chipid);
+				break;
+			case QVGA_GET_LUX:
+				get_qvga_lux_data_sp0821(e_ctrl);
+				break;
+			case QVGA_CLOSE:
+			default:
+				//qvga_hw_off_reset(e_ctrl);
+				cam_eeprom_power_down(e_ctrl);
+				break;
+		}
+	}
+	else
+	{
+		CAM_ERR(CAM_EEPROM, "qvga error\n");
+	}
+	return count;
+}
+
+static DEVICE_ATTR(rear_qvga, 0664, show_qvga_lux_data, store_qvga_opt);
+static DEVICE_ATTR(cam_name, 0444, get_qvga_name, NULL);
+
+static void cam_qvga_creat()
+{
+	static struct class *qvga_class;
+	static struct device *qvga_device;
+
+	qvga_class = class_create(THIS_MODULE, "qvga");   ///sys/class/qvga
+	if (IS_ERR(qvga_class)) {
+		CAM_ERR(CAM_EEPROM, "qvga Unable to create class, err = %d\n",
+			(int)PTR_ERR(qvga_class));
+		return ;
+	}
+	qvga_device =
+		device_create(qvga_class, NULL, MKDEV(0,3), NULL, QVGA_DEVNAME);  ///sys/class/qvga/qvga/
+	if (NULL == qvga_device) {
+		CAM_ERR(CAM_EEPROM, "qvga device_create fail ~");
+	}
+	if (device_create_file(qvga_device,&dev_attr_rear_qvga)) { ///sys/class/qvga/qvga/rear_qvga
+		CAM_ERR(CAM_EEPROM, "qvga device_create_file fail!\n");
+	}
+	if (device_create_file(qvga_device,&dev_attr_cam_name)) { ///sys/class/qvga/qvga/cam_name
+		CAM_ERR(CAM_EEPROM, "qvga device_create_file fail!\n");
+	}
+	return;
+}
+
+
 
 static int cam_eeprom_subdev_close_internal(struct v4l2_subdev *sd,
 	struct v4l2_subdev_fh *fh)
@@ -536,7 +699,43 @@ static int cam_eeprom_component_bind(struct device *dev,
 	platform_set_drvdata(pdev, e_ctrl);
 	e_ctrl->cam_eeprom_state = CAM_EEPROM_INIT;
 	CAM_DBG(CAM_EEPROM, "Component bound successfully");
-
+//qvga
+	if(soc_private->i2c_info.slave_addr == QVGA_SC080CS_SLAVE_ADDR){
+	    uint32_t chipid;
+		cam_eeprom_power_up(e_ctrl, &soc_private->power_info);
+		camera_io_dev_read(&e_ctrl->io_master_info,QVGA_SC080CS_SLAVE_ADDR_REG,&chipid, CAMERA_SENSOR_I2C_TYPE_WORD,CAMERA_SENSOR_I2C_TYPE_WORD);
+		cam_eeprom_power_down(e_ctrl);
+		if(chipid == 0x3a6c){
+			qvga_sensor = QVGA_SC080CS_I;
+			cam_qvga_creat();
+			pdev_qvga = pdev;
+			CAM_INFO(CAM_EEPROM, "QVGA sc080cs Component bound successfully %x",soc_private->i2c_info.slave_addr);
+		}
+	}
+	if(soc_private->i2c_info.slave_addr == QVGA_GC6133C_SLAVE_ADDR){
+	    uint32_t chipid;
+		cam_eeprom_power_up(e_ctrl, &soc_private->power_info);
+		camera_io_dev_read(&e_ctrl->io_master_info,QVGA_GC6133C_SLAVE_ADDR_REG,&chipid, CAMERA_SENSOR_I2C_TYPE_BYTE,CAMERA_SENSOR_I2C_TYPE_BYTE);
+		cam_eeprom_power_down(e_ctrl);
+		if(chipid == 0xba){
+			qvga_sensor = QVGA_GC6133C_II;
+			cam_qvga_creat();
+			pdev_qvga = pdev;
+			CAM_INFO(CAM_EEPROM, "QVGA gc6133c Component bound successfully %x",soc_private->i2c_info.slave_addr);
+		}
+	}
+	if(soc_private->i2c_info.slave_addr == QVGA_SP0821_SLAVE_ADDR){
+	    uint32_t chipid;
+		cam_eeprom_power_up(e_ctrl, &soc_private->power_info);
+		camera_io_dev_read(&e_ctrl->io_master_info,QVGA_SP0821_SLAVE_ADDR_REG,&chipid, CAMERA_SENSOR_I2C_TYPE_BYTE,CAMERA_SENSOR_I2C_TYPE_BYTE);
+		cam_eeprom_power_down(e_ctrl);
+		if(chipid == 0x9c){
+			qvga_sensor = QVGA_SP0821_III;
+			cam_qvga_creat();
+			pdev_qvga = pdev;
+			CAM_INFO(CAM_EEPROM, "QVGA sp0821 Component bound successfully %x",soc_private->i2c_info.slave_addr);
+		}
+	}
 	return rc;
 free_soc:
 	kfree(soc_private);

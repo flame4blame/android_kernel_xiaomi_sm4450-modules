@@ -13,7 +13,7 @@
 #include "cam_common_util.h"
 #include "cam_packet_util.h"
 
-
+bool isIMX852 = false;
 static int cam_sensor_update_req_mgr(
 	struct cam_sensor_ctrl_t *s_ctrl,
 	struct cam_packet *csl_packet)
@@ -983,6 +983,11 @@ int32_t cam_sensor_driver_cmd(struct cam_sensor_ctrl_t *s_ctrl,
 			msleep(20);
 			goto free_power_settings;
 		}
+
+        if(0x852 == s_ctrl->sensordata->slave_info.sensor_id)
+        {
+            isIMX852 = true;
+        }
 
 		if (s_ctrl->i2c_data.reg_bank_lock_settings.is_settings_valid) {
 			rc = cam_sensor_apply_settings(s_ctrl, 0,

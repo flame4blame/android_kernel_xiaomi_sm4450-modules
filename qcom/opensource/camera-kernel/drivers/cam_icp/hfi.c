@@ -205,7 +205,15 @@ int hfi_write_cmd(void *cmd_ptr)
 		goto err;
 	}
 
-	read_idx = q->qhdr_read_idx;
+	//read_idx = q->qhdr_read_idx;
+	if (q != NULL)
+	{
+		read_idx = q->qhdr_read_idx;
+	} else {
+		CAM_ERR(CAM_HFI, "q is NULL");
+		rc = -EINVAL;
+		goto err;
+	}
 	empty_space = (q->qhdr_write_idx >= read_idx) ?
 		(q->qhdr_q_size - (q->qhdr_write_idx - read_idx)) :
 		(read_idx - q->qhdr_write_idx);

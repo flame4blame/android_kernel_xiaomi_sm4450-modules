@@ -11,6 +11,7 @@
 #include "cam_res_mgr_api.h"
 #include "cam_common_util.h"
 #include "cam_packet_util.h"
+#define CAM_FLASH_TYPE_GPIO 2
 
 static int cam_flash_prepare(struct cam_flash_ctrl *flash_ctrl,
 	bool regulator_enable)
@@ -563,11 +564,25 @@ static int cam_flash_ops(struct cam_flash_ctrl *flash_ctrl,
 int cam_flash_off(struct cam_flash_ctrl *flash_ctrl)
 {
 	int rc = 0;
+	struct cam_flash_private_soc *soc_private = NULL;
 
 	if (!flash_ctrl) {
 		CAM_ERR(CAM_FLASH, "Flash control Null");
 		return -EINVAL;
 	}
+
+	soc_private = (struct cam_flash_private_soc *)
+			flash_ctrl->soc_info.soc_private;
+
+	if (soc_private->flash_type == CAM_FLASH_TYPE_GPIO) {
+		rc = gpio_direction_output(flash_ctrl->enf_gpio, 0);
+		if (rc)
+			CAM_ERR(CAM_FLASH, "flash enf out low fail!!!: %d", rc);
+		rc = gpio_direction_output(flash_ctrl->enm_gpio, 0);
+		if (rc)
+			CAM_ERR(CAM_FLASH, "flash enm out low fail!!!: %d", rc);
+	}
+
 	CAM_DBG(CAM_FLASH, "Flash OFF Triggered");
 	if (flash_ctrl->switch_trigger)
 		cam_res_mgr_led_trigger_event(flash_ctrl->switch_trigger,
@@ -590,10 +605,23 @@ static int cam_flash_low(
 	struct cam_flash_frame_setting *flash_data)
 {
 	int i = 0, rc = 0;
+	struct cam_flash_private_soc *soc_private = NULL;
 
 	if (!flash_data) {
 		CAM_ERR(CAM_FLASH, "Flash Data Null");
 		return -EINVAL;
+	}
+
+	soc_private = (struct cam_flash_private_soc *)
+			flash_ctrl->soc_info.soc_private;
+
+	if (soc_private->flash_type == CAM_FLASH_TYPE_GPIO) {
+		rc = gpio_direction_output(flash_ctrl->enm_gpio, 1);
+		if (rc)
+			CAM_ERR(CAM_FLASH, "flash enm out high fail!!!: %d", rc);
+		rc = gpio_direction_output(flash_ctrl->enf_gpio, 0);
+		if (rc)
+			CAM_ERR(CAM_FLASH, "flash enf out low fail!!!: %d", rc);
 	}
 
 	for (i = 0; i < flash_ctrl->flash_num_sources; i++)
@@ -615,10 +643,23 @@ static int cam_flash_high(
 	struct cam_flash_frame_setting *flash_data)
 {
 	int i = 0, rc = 0;
+	struct cam_flash_private_soc *soc_private = NULL;
 
 	if (!flash_data) {
 		CAM_ERR(CAM_FLASH, "Flash Data Null");
 		return -EINVAL;
+	}
+
+	soc_private = (struct cam_flash_private_soc *)
+			flash_ctrl->soc_info.soc_private;
+
+	if (soc_private->flash_type == CAM_FLASH_TYPE_GPIO) {
+		rc = gpio_direction_output(flash_ctrl->enm_gpio, 1);
+		if (rc)
+			CAM_ERR(CAM_FLASH, "flash enm out high fail!!!: %d", rc);
+		rc = gpio_direction_output(flash_ctrl->enf_gpio, 1);
+		if (rc)
+			CAM_ERR(CAM_FLASH, "flash enf out high fail!!!: %d", rc);
 	}
 
 	for (i = 0; i < flash_ctrl->torch_num_sources; i++)
