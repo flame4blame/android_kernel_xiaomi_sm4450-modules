@@ -46,7 +46,8 @@ BOARD_VENDOR_KERNEL_MODULES += $(KERNEL_MODULES_OUT)/q6_notifier_dlkm.ko\
 	$(KERNEL_MODULES_OUT)/wcd937x_slave_dlkm.ko \
 	$(KERNEL_MODULES_OUT)/hdmi_dlkm.ko \
 	$(KERNEL_MODULES_OUT)/fs1512_dlkm.ko \
-	$(KERNEL_MODULES_OUT)/sipa_dlkm.ko
+	$(KERNEL_MODULES_OUT)/sipa_dlkm.ko \
+	$(KERNEL_MODULES_OUT)/lct_audio_info_dlkm.ko
 #endif
 #endif
 endif
