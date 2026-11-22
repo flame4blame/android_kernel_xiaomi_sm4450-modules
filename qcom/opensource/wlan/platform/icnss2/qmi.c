@@ -1187,12 +1187,12 @@ static int icnss_get_bdf_file_name(struct icnss_priv *priv,
 		if (priv->board_id == 0xFF){
 			icnss_wlan_get_cmdline();
 			if(priv->chip_info.chip_family == WCN3950_Family_ID){
-				if (strstr(command_line, "wlancmdline.hwc=CN")) {
+				if (strstr(command_line, "wlancmdline.sku=c3fcn")) {
 					memset(fname, 0, sizeof(filename_tmp));
 					strcpy(fname,BDF_FILE_C3F_CN);
 					scnprintf(filename_tmp, ICNSS_MAX_FILE_NAME, "%s", fname);
 					icnss_pr_info("Use CN bd3fcnx.bin bdf\n");
-				} else if (strstr(command_line, "wlancmdline.hwc=India")){
+				} else if (strstr(command_line, "wlancmdline.sku=c3fi")){
 					memset(fname, 0, sizeof(filename_tmp));
 					strcpy(fname,BDF_FILE_C3F_IN);
 					scnprintf(filename_tmp, ICNSS_MAX_FILE_NAME, "%s", fname);
@@ -1206,13 +1206,13 @@ static int icnss_get_bdf_file_name(struct icnss_priv *priv,
 				}
 			}
 			else if(priv->chip_info.chip_family == WCN3988_Family_ID){
-				if (strstr(command_line, "wlancmdline.hwc=Japan")){
+				if (strstr(command_line, "wlancmdline.sku=c3fj")){
 					memset(fname, 0, sizeof(filename_tmp));
 					strcpy(fname,BDF_FILE_C3F_JP);
 					scnprintf(filename_tmp, ICNSS_MAX_FILE_NAME, "%s", fname);
 					icnss_pr_info("Use Japan bd3fjpx.bin bdf\n");
 				}
-				else if (strstr(command_line, "wlancmdline.hwc=Global")){
+				else if (strstr(command_line, "wlancmdline.sku=c3fg")){
 					memset(fname, 0, sizeof(filename_tmp));
 					strcpy(fname,BDF_FILE_C3F_GL);
 					scnprintf(filename_tmp, ICNSS_MAX_FILE_NAME, "%s", fname);
