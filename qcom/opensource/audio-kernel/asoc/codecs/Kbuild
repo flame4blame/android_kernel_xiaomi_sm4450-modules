@@ -64,6 +64,9 @@ ifeq ($(KERNEL_BUILD), 0)
 	ifeq ($(CONFIG_ARCH_PARROT), y)
 		include $(AUDIO_ROOT)/config/waipioauto.conf
 		INCS    +=  -include $(AUDIO_ROOT)/config/waipioautoconf.h
+		ifeq ($(CONFIG_KERNEL_CUSTOM_FACTORY), y)
+		INCS    +=  -include $(AUDIO_ROOT)/config/factoryaudio.h
+		endif
 	endif
 	ifeq ($(CONFIG_ARCH_LITO), y)
 		include $(AUDIO_ROOT)/config/litoauto.conf

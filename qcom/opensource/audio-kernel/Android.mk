@@ -6,6 +6,11 @@ ifeq ($(call is-board-platform-in-list, taro parrot),true)
 AUDIO_SELECT  := CONFIG_SND_SOC_WAIPIO=m
 endif
 
+#audio add for factory
+ifeq (1,$(strip $(FACTORY_BUILD)))
+AUDIO_SELECT  += CONFIG_KERNEL_CUSTOM_FACTORY=y
+endif
+
 # Build/Package only in case of supported target
 ifeq ($(call is-board-platform-in-list,taro kalama parrot), true)
 
