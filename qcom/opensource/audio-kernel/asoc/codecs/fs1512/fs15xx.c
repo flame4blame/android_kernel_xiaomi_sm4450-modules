@@ -6,6 +6,7 @@
 #define pr_fmt(fmt) "%s:%d: " fmt, __func__, __LINE__
 #include <linux/module.h>
 #include <linux/moduleparam.h>
+#include <linux/pinctrl/consumer.h>
 #include <linux/platform_device.h>
 #include <linux/gpio.h>
 #include <linux/delay.h>
