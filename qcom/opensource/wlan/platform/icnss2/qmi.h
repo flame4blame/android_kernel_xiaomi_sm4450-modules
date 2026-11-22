@@ -345,4 +345,7 @@ int icnss_get_feature_list(struct icnss_priv *priv, u64 *feature_list);
 int icnss_wlfw_xo_trim_result_send_sync(struct icnss_priv *priv, int result);
 #endif
 
+const char *icnss_wlan_get_cmdline(void);
+extern char filename_bdf[ICNSS_MAX_FILE_NAME];
+
 #endif /* __ICNSS_QMI_H__*/
