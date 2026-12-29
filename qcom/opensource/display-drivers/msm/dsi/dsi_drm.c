@@ -193,6 +193,8 @@ static void dsi_bridge_pre_enable(struct drm_bridge *bridge)
 		return;
 	}
 
+	c_bridge->display->panel->panel_status = true;
+
 	if (bridge->encoder->crtc->state->active_changed)
 		atomic_set(&c_bridge->display->panel->esd_recovery_pending, 0);
 
@@ -255,6 +257,8 @@ static void dsi_bridge_enable(struct drm_bridge *bridge)
 		return;
 	}
 	display = c_bridge->display;
+	if (display && display->panel)
+		display->panel->panel_status = true;
 
 	rc = dsi_display_post_enable(display);
 	if (rc)
@@ -286,6 +290,8 @@ static void dsi_bridge_disable(struct drm_bridge *bridge)
 		return;
 	}
 	display = c_bridge->display;
+	if (display && display->panel)
+		display->panel->panel_status = false;
 
 	if (display)
 		display->enabled = false;
@@ -322,6 +328,8 @@ static void dsi_bridge_post_disable(struct drm_bridge *bridge)
 	}
 
 	display = c_bridge->display;
+	if (display && display->panel)
+		display->panel->panel_status = false;
 
 	SDE_ATRACE_BEGIN("dsi_bridge_post_disable");
 	SDE_ATRACE_BEGIN("dsi_display_disable");

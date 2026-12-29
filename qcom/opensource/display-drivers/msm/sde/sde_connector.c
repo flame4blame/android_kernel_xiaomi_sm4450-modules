@@ -5,6 +5,8 @@
  */
 
 #define pr_fmt(fmt)	"[drm:%s:%d] " fmt, __func__, __LINE__
+#include <linux/gpio.h>
+#include <linux/interrupt.h>
 #include "msm_drv.h"
 #include "sde_dbg.h"
 
@@ -24,7 +26,10 @@
 #include <linux/version.h>
 
 #define BL_NODE_NAME_SIZE 32
+
 #define HDR10_PLUS_VSIF_TYPE_CODE      0x81
+extern bool lcd_nvt_ts_esd_resume;
+extern bool nvt_ts_esd_resume_probe;
 
 /* Autorefresh will occur after FRAME_CNT frames. Large values are unlikely */
 #define AUTOREFRESH_MAX_FRAME_CNT 6
@@ -1197,6 +1202,19 @@ int sde_connector_clk_ctrl(struct drm_connector *connector, bool enable)
 	return rc;
 }
 
+static void sde_connector_free_esd_err_irq(struct sde_connector *c_conn)
+{
+	struct dsi_display *dsi_display = c_conn->display;
+
+	if (c_conn->connector_type != DRM_MODE_CONNECTOR_DSI ||
+			!dsi_display || !dsi_display->panel ||
+			dsi_display->panel->esd_config.esd_err_irq <= 0)
+		return;
+
+	free_irq(dsi_display->panel->esd_config.esd_err_irq, c_conn);
+	dsi_display->panel->esd_config.esd_err_irq = 0;
+}
+
 void sde_connector_destroy(struct drm_connector *connector)
 {
 	struct sde_connector *c_conn;
@@ -1207,6 +1225,8 @@ void sde_connector_destroy(struct drm_connector *connector)
 	}
 
 	c_conn = to_sde_connector(connector);
+
+	sde_connector_free_esd_err_irq(c_conn);
 
 	/* cancel if any pending esd work */
 	sde_connector_schedule_status_work(connector, false);
@@ -3291,6 +3311,72 @@ static int _sde_connector_install_properties(struct drm_device *dev,
 	return 0;
 }
 
+static irqreturn_t sde_connector_esd_err_irq_handler(int irq, void *data)
+{
+	struct sde_connector *c_conn = data;
+	struct dsi_display *dsi_display;
+	struct dsi_panel *panel;
+	struct drm_event event;
+
+	if (!c_conn || !c_conn->display ||
+			c_conn->connector_type != DRM_MODE_CONNECTOR_DSI)
+		return IRQ_HANDLED;
+
+	dsi_display = c_conn->display;
+	panel = dsi_display->panel;
+	if (!panel || !gpio_is_valid(panel->esd_config.esd_err_irq_gpio))
+		return IRQ_HANDLED;
+
+	if (!panel->panel_status || !panel->panel_initialized ||
+			c_conn->panel_dead ||
+			gpio_get_value(panel->esd_config.esd_err_irq_gpio))
+		return IRQ_HANDLED;
+
+	SDE_ERROR("esd err irq: report PANEL_DEAD conn_id: %d\n",
+			c_conn->base.base.id);
+
+	panel->esd_status = true;
+	if (nvt_ts_esd_resume_probe)
+		lcd_nvt_ts_esd_resume = true;
+
+	c_conn->panel_dead = true;
+	event.type = DRM_EVENT_PANEL_DEAD;
+	event.length = sizeof(bool);
+	msm_mode_object_event_notify(&c_conn->base.base,
+		c_conn->base.dev, &event, (u8 *)&c_conn->panel_dead);
+	if (c_conn->encoder)
+		sde_encoder_display_failure_notification(c_conn->encoder,
+				false);
+
+	return IRQ_HANDLED;
+}
+
+static void sde_connector_register_esd_err_irq(struct sde_connector *c_conn,
+		void *display)
+{
+	struct dsi_display *dsi_display = display;
+	struct drm_panel_esd_config *esd_config;
+	int rc;
+
+	if (c_conn->connector_type != DRM_MODE_CONNECTOR_DSI ||
+			!dsi_display || !dsi_display->panel)
+		return;
+
+	esd_config = &dsi_display->panel->esd_config;
+	if (!gpio_is_valid(esd_config->esd_err_irq_gpio) ||
+			esd_config->esd_err_irq <= 0)
+		return;
+
+	rc = request_threaded_irq(esd_config->esd_err_irq, NULL,
+			sde_connector_esd_err_irq_handler,
+			esd_config->esd_err_irq_flags, "esd_err_irq", c_conn);
+	if (rc) {
+		SDE_ERROR("failed to request esd err irq %d, rc=%d\n",
+				esd_config->esd_err_irq, rc);
+		esd_config->esd_err_irq = 0;
+	}
+}
+
 struct drm_connector *sde_connector_init(struct drm_device *dev,
 		struct drm_encoder *encoder,
 		struct drm_panel *panel,
@@ -3448,6 +3534,8 @@ struct drm_connector *sde_connector_init(struct drm_device *dev,
 
 	INIT_DELAYED_WORK(&c_conn->status_work,
 			sde_connector_check_status_work);
+
+	sde_connector_register_esd_err_irq(c_conn, display);
 
 	return &c_conn->base;
 

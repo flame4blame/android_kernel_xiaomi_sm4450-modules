@@ -40,6 +40,8 @@
 #define SEC_PANEL_NAME_MAX_LEN  256
 
 u8 dbgfs_tx_cmd_buf[SZ_4K];
+/* Panel lockdown info, passed by the bootloader, shown in /sys/android_lcd */
+char lockdown_info[MAX_CMDLINE_PARAM_LEN];
 static char dsi_display_primary[MAX_CMDLINE_PARAM_LEN];
 static char dsi_display_secondary[MAX_CMDLINE_PARAM_LEN];
 static struct dsi_display_boot_param boot_displays[MAX_DSI_ACTIVE_DISPLAY] = {
@@ -5973,6 +5975,37 @@ static void dsi_display_firmware_display(const struct firmware *fw,
 	DSI_DEBUG("success\n");
 }
 
+/*
+ * Xiaomi's pm8941-pwrkey calls this on a long-press PMIC reset so the LCD
+ * bias is dropped before the SoC resets. Provided by pm8941-pwrkey.
+ */
+#define PMIC_PWRKEY_CLOSE_BRIGHTNESS	1
+typedef int (*mi_display_pwrkey_callback)(int);
+extern void mi_display_pwrkey_callback_set(mi_display_pwrkey_callback cb);
+
+static int dsi_display_pwrkey_callback(int status)
+{
+	struct dsi_display *display = boot_displays[DSI_PRIMARY].disp;
+	struct dsi_panel *panel;
+
+	if (!display || !display->panel)
+		return -EINVAL;
+
+	if (status != PMIC_PWRKEY_CLOSE_BRIGHTNESS)
+		return 0;
+
+	panel = display->panel;
+	panel->panel_status = false;
+
+	if (gpio_is_valid(panel->reset_config.lcm_enn_gpio))
+		gpio_direction_output(panel->reset_config.lcm_enn_gpio, 0);
+	udelay(1000);
+	if (gpio_is_valid(panel->reset_config.lcm_enp_gpio))
+		gpio_direction_output(panel->reset_config.lcm_enp_gpio, 0);
+
+	return 0;
+}
+
 int dsi_display_dev_probe(struct platform_device *pdev)
 {
 	struct dsi_display *display = NULL;
@@ -6078,6 +6111,9 @@ int dsi_display_dev_probe(struct platform_device *pdev)
 		if (rc)
 			goto end;
 	}
+
+	if (index == DSI_PRIMARY)
+		mi_display_pwrkey_callback_set(dsi_display_pwrkey_callback);
 
 	return 0;
 end:
@@ -9116,6 +9152,7 @@ void __exit dsi_display_unregister(void)
 	platform_driver_unregister(&dsi_display_driver);
 	dsi_ctrl_drv_unregister();
 	dsi_phy_drv_unregister();
+	dsi_panel_android_lcd_sysfs_exit();
 }
 module_param_string(dsi_display0, dsi_display_primary, MAX_CMDLINE_PARAM_LEN,
 								0600);
@@ -9125,3 +9162,7 @@ module_param_string(dsi_display1, dsi_display_secondary, MAX_CMDLINE_PARAM_LEN,
 								0600);
 MODULE_PARM_DESC(dsi_display1,
 	"msm_drm.dsi_display1=<display node>:<configX> where <display node> is 'secondary dsi display node name' and <configX> where x represents index in the topology list");
+
+module_param_string(dsi_display_lockdown, lockdown_info, MAX_CMDLINE_PARAM_LEN,
+								0600);
+MODULE_PARM_DESC(dsi_display_lockdown, "display lockdown info");

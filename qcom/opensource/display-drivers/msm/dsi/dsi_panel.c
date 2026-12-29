@@ -7,6 +7,7 @@
 #include <linux/delay.h>
 #include <linux/slab.h>
 #include <linux/gpio.h>
+#include <linux/interrupt.h>
 #include <linux/of_gpio.h>
 #include <linux/pinctrl/consumer.h>
 #include <linux/pwm.h>
@@ -40,6 +41,85 @@
 #define MIN_PREFILL_LINES      40
 #define RSCC_MODE_THRESHOLD_TIME_US 40
 #define DCS_COMMAND_THRESHOLD_TIME_US 40
+
+extern bool get_lct_tp_proximity_switch_status(void);
+extern bool get_lct_tp_gesture_status(void);
+
+static bool dsi_panel_tp_proximity_enabled(void)
+{
+	return get_lct_tp_proximity_switch_status();
+}
+
+static bool dsi_panel_tp_gesture_enabled(void)
+{
+	return get_lct_tp_gesture_status();
+}
+
+static bool dsi_panel_has_proximity_cmds(struct dsi_panel *panel)
+{
+	return panel->cur_mode && panel->cur_mode->priv_info &&
+		panel->cur_mode->priv_info->cmd_sets[DSI_CMD_SET_PROXIMITY].count;
+}
+
+/* /sys/android_lcd/{lcd_name,lockdown_info} */
+extern char lockdown_info[];
+static char lcd_name[128] = DSI_PANEL_DEFAULT_LABEL;
+static struct kobject *android_lcd_kobj;
+
+static ssize_t lcd_name_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%s\n", lcd_name);
+}
+
+static ssize_t lockdown_info_show(struct kobject *kobj,
+		struct kobj_attribute *attr, char *buf)
+{
+	return sysfs_emit(buf, "%s\n", lockdown_info);
+}
+
+static struct kobj_attribute lcd_name_attr = __ATTR_RO(lcd_name);
+static struct kobj_attribute lockdown_info_attr = __ATTR_RO(lockdown_info);
+
+static struct attribute *android_lcd_attrs[] = {
+	&lcd_name_attr.attr,
+	&lockdown_info_attr.attr,
+	NULL,
+};
+
+static const struct attribute_group android_lcd_group = {
+	.attrs = android_lcd_attrs,
+};
+
+static void dsi_panel_android_lcd_sysfs_init(const char *name)
+{
+	strscpy(lcd_name, name, sizeof(lcd_name));
+
+	if (android_lcd_kobj)
+		return;
+
+	android_lcd_kobj = kobject_create_and_add("android_lcd", NULL);
+	if (!android_lcd_kobj) {
+		DSI_ERR("failed to create android_lcd kobject\n");
+		return;
+	}
+
+	if (sysfs_create_group(android_lcd_kobj, &android_lcd_group)) {
+		DSI_ERR("failed to create android_lcd sysfs group\n");
+		kobject_put(android_lcd_kobj);
+		android_lcd_kobj = NULL;
+	}
+}
+
+void dsi_panel_android_lcd_sysfs_exit(void)
+{
+	if (!android_lcd_kobj)
+		return;
+
+	sysfs_remove_group(android_lcd_kobj, &android_lcd_group);
+	kobject_put(android_lcd_kobj);
+	android_lcd_kobj = NULL;
+}
 
 static void dsi_dce_prepare_pps_header(char *buf, u32 pps_delay_ms)
 {
@@ -417,6 +497,8 @@ static int dsi_panel_power_on(struct dsi_panel *panel)
 {
 	int rc = 0;
 
+	panel->esd_status = false;
+
 	rc = dsi_pwr_enable_regulator(&panel->power_info, true);
 	if (rc) {
 		DSI_ERR("[%s] failed to enable vregs, rc=%d\n",
@@ -462,7 +544,12 @@ static int dsi_panel_power_off(struct dsi_panel *panel)
 	if (gpio_is_valid(panel->reset_config.disp_en_gpio))
 		gpio_set_value(panel->reset_config.disp_en_gpio, 0);
 
-	dsi_panel_lcd_bias_off(panel);
+	/* TP proximity and gesture wakeup need the LCD bias kept up */
+	if ((dsi_panel_tp_proximity_enabled() ||
+	     dsi_panel_tp_gesture_enabled()) && !panel->esd_status)
+		DSI_INFO("TP proximity/gesture active, keeping LCD bias on\n");
+	else
+		dsi_panel_lcd_bias_off(panel);
 
 	if (gpio_is_valid(panel->reset_config.reset_gpio) &&
 					!panel->reset_gpio_always_on)
@@ -613,6 +700,56 @@ static int dsi_panel_wled_register(struct dsi_panel *panel,
 	return 0;
 }
 
+/*
+ * Xiaomi maps 0..2047 to the normal DBV range and 2048..4095 to the HBM
+ * range. The top of the normal range depends on the panel vendor
+ * (qcom,mdss-dsi-bl-lcd-number).
+ */
+#define HBM_MAP_MAX_BRIGHTNESS		4095
+#define NORMAL_MAX_BRIGHTNESS		2047
+#define REG_MAX_BRIGHTNESS		2047
+#define REG_HBM_BRIGHTNESS		1992
+#define REG_NORMAL_BRIGHTNESS_XL	1533
+#define REG_NORMAL_BRIGHTNESS_TXD	1519
+#define REG_NORMAL_BRIGHTNESS_HK	1499
+#define REG_NORMAL_MIN_BRIGHTNESS	7
+
+static int dsi_panel_map_backlight(struct dsi_panel *panel, u32 *bl_lvl)
+{
+	u32 lvl = *bl_lvl;
+	u32 normal_max;
+
+	switch (panel->bl_config.bl_lcd_number) {
+	case 1:
+		normal_max = REG_NORMAL_BRIGHTNESS_XL;
+		break;
+	case 2:
+		normal_max = REG_NORMAL_BRIGHTNESS_TXD;
+		break;
+	default:
+		normal_max = REG_NORMAL_BRIGHTNESS_HK;
+		break;
+	}
+
+	if (lvl > HBM_MAP_MAX_BRIGHTNESS) {
+		DSI_ERR("[%s] invalid bl_lvl %u\n", panel->name, lvl);
+		return -EPERM;
+	} else if (lvl > NORMAL_MAX_BRIGHTNESS) {
+		lvl = (lvl - REG_MAX_BRIGHTNESS) *
+			(REG_HBM_BRIGHTNESS - normal_max) /
+			(HBM_MAP_MAX_BRIGHTNESS - REG_MAX_BRIGHTNESS) +
+			normal_max;
+	} else if (lvl >= REG_NORMAL_MIN_BRIGHTNESS) {
+		lvl = (lvl - REG_NORMAL_MIN_BRIGHTNESS) *
+			(normal_max - REG_NORMAL_MIN_BRIGHTNESS) /
+			(REG_MAX_BRIGHTNESS - REG_NORMAL_MIN_BRIGHTNESS) +
+			REG_NORMAL_MIN_BRIGHTNESS;
+	}
+
+	*bl_lvl = lvl;
+	return 0;
+}
+
 static int dsi_panel_update_backlight(struct dsi_panel *panel,
 	u32 bl_lvl)
 {
@@ -625,14 +762,23 @@ static int dsi_panel_update_backlight(struct dsi_panel *panel,
 		return -EINVAL;
 	}
 
+	rc = dsi_panel_map_backlight(panel, &bl_lvl);
+	if (rc)
+		return rc;
+
 	dsi = &panel->mipi_device;
 	if (unlikely(panel->bl_config.lp_mode)) {
 		mode_flags = dsi->mode_flags;
 		dsi->mode_flags |= MIPI_DSI_MODE_LPM;
 	}
 
-	if (panel->bl_config.bl_inverted_dbv)
+	if (panel->bl_config.bl_inverted_dbv) {
 		bl_lvl = (((bl_lvl & 0xff) << 8) | (bl_lvl >> 8));
+	} else {
+		/* 12-bit DBV: 0x51 param1 = DBV[11:4], param2 = DBV[3:0] */
+		bl_lvl <<= 1;
+		bl_lvl = ((bl_lvl >> 4) & 0xff) | ((bl_lvl & 0x0e) << 8);
+	}
 
 	rc = mipi_dsi_dcs_set_display_brightness(dsi, bl_lvl);
 	if (rc < 0)
@@ -1951,6 +2097,7 @@ const char *cmd_set_prop_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-post-mode-switch-on-command",
 	"qcom,mdss-dsi-qsync-on-commands",
 	"qcom,mdss-dsi-qsync-off-commands",
+	"qcom,mdss-dsi-proximity-off-commands",
 };
 
 const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
@@ -1979,6 +2126,7 @@ const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-post-mode-switch-on-command-state",
 	"qcom,mdss-dsi-qsync-on-commands-state",
 	"qcom,mdss-dsi-qsync-off-commands-state",
+	"qcom,mdss-dsi-proximity-off-commands-state",
 };
 
 int dsi_panel_get_cmd_pkt_count(const char *data, u32 length, u32 *cnt)
@@ -2660,6 +2808,16 @@ static int dsi_panel_parse_bl_config(struct dsi_panel *panel)
 		rc = 0;
 	} else {
 		panel->bl_config.brightness_default_level = val;
+	}
+
+	rc = utils->read_u32(utils->data, "qcom,mdss-dsi-bl-lcd-number", &val);
+	if (rc) {
+		DSI_DEBUG("[%s] bl-lcd-number unspecified, defaulting to 1\n",
+			panel->name);
+		panel->bl_config.bl_lcd_number = 1;
+		rc = 0;
+	} else {
+		panel->bl_config.bl_lcd_number = val;
 	}
 
 	panel->bl_config.bl_inverted_dbv = utils->read_bool(utils->data,
@@ -3603,6 +3761,43 @@ static int dsi_panel_parse_esd_config(struct dsi_panel *panel)
 
 	esd_config = &panel->esd_config;
 	esd_config->status_mode = ESD_MODE_MAX;
+
+	/*
+	 * The panel ESD error IRQ is preferred over polling. Stock reads the
+	 * IRQ trigger flags from the raw second cell of the gpio specifier.
+	 */
+	esd_config->esd_err_irq_gpio = of_get_named_gpio(panel->panel_of_node,
+			"qcom,esd-err-irq-gpio", 0);
+	if (gpio_is_valid(esd_config->esd_err_irq_gpio)) {
+		struct of_phandle_args args;
+
+		esd_config->esd_err_irq_flags = 0;
+		if (!of_parse_phandle_with_args(panel->panel_of_node,
+				"qcom,esd-err-irq-gpio", "#gpio-cells", 0,
+				&args)) {
+			if (args.args_count >= 2)
+				esd_config->esd_err_irq_flags = args.args[1];
+			of_node_put(args.np);
+		}
+		if (!(esd_config->esd_err_irq_flags & IRQF_TRIGGER_MASK))
+			esd_config->esd_err_irq_flags |= IRQF_TRIGGER_FALLING;
+		esd_config->esd_err_irq_flags |= IRQF_ONESHOT;
+
+		esd_config->esd_err_irq =
+			gpio_to_irq(esd_config->esd_err_irq_gpio);
+		rc = gpio_request(esd_config->esd_err_irq_gpio,
+				"esd_err_irq_gpio");
+		if (rc) {
+			DSI_ERR("[%s] failed to request esd irq gpio %d, rc=%d\n",
+				panel->name, esd_config->esd_err_irq_gpio, rc);
+			esd_config->esd_err_irq_gpio = -EINVAL;
+		} else {
+			gpio_direction_input(esd_config->esd_err_irq_gpio);
+		}
+
+		return 0;
+	}
+
 	esd_config->esd_enabled = utils->read_bool(utils->data,
 		"qcom,esd-check-enabled");
 
@@ -3737,6 +3932,8 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 				"qcom,mdss-dsi-panel-name", NULL);
 	if (!panel->name)
 		panel->name = DSI_PANEL_DEFAULT_LABEL;
+
+	dsi_panel_android_lcd_sysfs_init(panel->name);
 
 	/*
 	 * Set panel type to LCD as default.
@@ -5010,7 +5207,14 @@ int dsi_panel_disable(struct dsi_panel *panel)
 			panel->power_mode == SDE_MODE_DPMS_LP2))
 			dsi_pwr_panel_regulator_mode_set(&panel->power_info,
 				"ibb", REGULATOR_MODE_STANDBY);
-		rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_OFF);
+
+		/* TP proximity keeps the panel in sleep-in (0x28) only */
+		if (dsi_panel_tp_proximity_enabled() && !panel->esd_status &&
+				dsi_panel_has_proximity_cmds(panel))
+			rc = dsi_panel_tx_cmd_set(panel,
+					DSI_CMD_SET_PROXIMITY);
+		else
+			rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_OFF);
 		if (rc) {
 			/*
 			 * Sending panel off commands may fail when  DSI

@@ -2334,4 +2334,9 @@ module_exit(msm_drm_unregister);
 
 MODULE_AUTHOR("Rob Clark <robdclark@gmail.com");
 MODULE_DESCRIPTION("MSM DRM Driver");
+/*
+ * Xiaomi touch/pwrkey modules export the weak hooks used by the DSI panel and
+ * connector code. Load them first when present so the hooks get resolved.
+ */
+MODULE_SOFTDEP("pre: pm8941-pwrkey lct_tp nt36xxx_spi");
 MODULE_LICENSE("GPL");
